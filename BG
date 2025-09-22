@@ -1,0 +1,102 @@
+"""
+Version du bot d'échecs pour usage hors-ligne, sans Streamlit, compatible avec environnements non interactifs.
+Simule une partie entre un joueur humain pré-défini et le bot.
+
+Usage :
+ - Exécuter dans un environnement Python classique.
+ - Les coups humains sont pré-définis pour tester la logique.
+
+Prérequis :
+  pip install chess
+"""
+
+import chess
+import chess.pgn
+import random
+import math
+import io
+
+PIECE_VALUES = {
+    chess.PAWN: 100,
+    chess.KNIGHT: 320,
+    chess.BISHOP: 330,
+    chess.ROOK: 500,
+    chess.QUEEN: 900,
+    chess.KING: 20000
+}
+
+def material_score(board):
+    score = 0
+    for piece_type in PIECE_VALUES:
+        score += len(board.pieces(piece_type, chess.WHITE)) * PIECE_VALUES[piece_type]
+        score -= len(board.pieces(piece_type, chess.BLACK)) * PIECE_VALUES[piece_type]
+    return score
+
+def evaluate_for_bot(board, bot_color):
+    s = material_score(board)
+    return s if bot_color == chess.WHITE else -s
+
+def choose_move_weak(board, bot_color, random_prob=0.3, temperature=4.0):
+    legal_moves = list(board.legal_moves)
+    if not legal_moves:
+        return None
+
+    if random.random() < random_prob:
+        return random.choice(legal_moves)
+
+    scores = []
+    for mv in legal_moves:
+        board.push(mv)
+        sc = evaluate_for_bot(board, bot_color)
+        board.pop()
+        scores.append(sc)
+
+    max_score = max(scores)
+    exps = [math.exp((s - max_score) / temperature) for s in scores]
+    total = sum(exps)
+    probs = [e / total for e in exps]
+
+    return random.choices(legal_moves, weights=probs, k=1)[0]
+
+# === Simulation automatique (non interactif) ===
+board = chess.Board()
+human_color = chess.WHITE
+bot_color = chess.BLACK
+random_prob = 0.3
+temperature = 4.0
+
+# Pré-définir une série de coups humains pour la simulation
+predefined_human_moves = ["e2e4", "g1f3", "f1c4", "d2d3"]
+human_index = 0
+
+print("♟️ Simulation de partie avec bot")
+while not board.is_game_over():
+    print(board, "\n")
+    if board.turn == human_color:
+        if human_index < len(predefined_human_moves):
+            move_input = predefined_human_moves[human_index]
+            human_index += 1
+            move = chess.Move.from_uci(move_input)
+            if move in board.legal_moves:
+                board.push(move)
+                print(f"Humain joue: {board.san(move)}")
+            else:
+                print(f"Coup humain prédéfini illégal: {move_input}, skip.")
+        else:
+            # Si plus de coups pré-définis, le bot joue pour humain aussi
+            mv = choose_move_weak(board, human_color, random_prob, temperature)
+            board.push(mv)
+            print(f"Humain (auto) joue: {board.san(mv)}")
+    else:
+        mv = choose_move_weak(board, bot_color, random_prob, temperature)
+        board.push(mv)
+        print(f"Bot joue: {board.san(mv)}")
+
+print("Partie terminée ! Résultat:", board.result())
+
+# Export PGN
+game = chess.pgn.Game.from_board(board)
+pgn_str = str(game)
+with open("partie_vs_bot.pgn", "w", encoding="utf-8") as f:
+    f.write(pgn_str)
+print("PGN sauvegardé sous partie_vs_bot.pgn")
